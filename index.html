@@ -1,0 +1,464 @@
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14243a">
+<title>Finanzbox</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f1f5f9;color:#14243a;font:16px system-ui,sans-serif}
+header{background:#14243a;color:white;padding:20px;display:flex;align-items:center;justify-content:space-between}
+h1{margin:0;font-size:24px}
+h2{font-size:20px}
+main{max-width:850px;margin:auto;padding:16px}
+section{background:white;border-radius:16px;padding:18px;margin-bottom:16px;box-shadow:0 2px 8px #00000009}
+input,select,button{font:inherit;padding:12px;border-radius:9px;border:1px solid #cbd5e1;width:100%;margin:5px 0}
+button{background:#245da8;color:white;border:0;cursor:pointer}
+button:disabled{opacity:.5}
+.secondary{background:#475569}
+.danger{background:#a33;width:auto;padding:7px 12px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tile{background:#edf2f8;padding:15px;border-radius:12px}
+.tile strong{display:block;font-size:22px;margin-top:8px}
+.green{color:#15803d}
+.red{color:#b91c1c}
+.entry{padding:12px 0;border-bottom:1px solid #e2e8f0;overflow-wrap:anywhere}
+.line{display:flex;justify-content:space-between;align-items:center;gap:10px}
+small{color:#64748b}
+[hidden]{display:none!important}
+#logout{width:auto}
+#message{white-space:pre-wrap}
+label{display:block;margin-top:8px}
+.bar{background:#e2e8f0;height:10px;border-radius:5px;overflow:hidden;margin:6px 0}
+.bar span{display:block;height:100%;background:#245da8}
+</style>
+</head>
+<body>
+<header>
+<h1>💶 Finanzbox</h1>
+<button id="logout" hidden>Abmelden</button>
+</header>
+<main>
+<section id="login">
+<h2>Persönliche Anmeldung</h2>
+<form id="loginForm">
+<input id="email" type="email" placeholder="E-Mail" autocomplete="username" required>
+<input id="password" type="password" placeholder="Passwort" autocomplete="current-password" required>
+<button>Anmelden</button>
+</form>
+</section>
+
+<section id="message" hidden></section>
+
+<div id="app" hidden>
+<section>
+<h2>Meine Finanzübersicht</h2>
+<input type="month" id="month">
+<div class="grid">
+<div class="tile">Einnahmen<strong class="green" id="income">–</strong></div>
+<div class="tile">Ausgaben<strong class="red" id="expense">–</strong></div>
+<div class="tile">Monatssaldo<strong id="balance">–</strong></div>
+<div class="tile">Fixkosten / Monat<strong id="fixed">–</strong></div>
+<div class="tile">Vermögen<strong id="wealth">–</strong></div>
+<div class="tile">Restschulden<strong id="debt">–</strong></div>
+</div>
+<p>Nettovermögen: <b id="networth">–</b></p>
+<p>Regelmäßige Einnahmen / Monat: <b id="regularIncome">–</b></p>
+<small>Monatssaldo aus gebuchten Zahlungen. Laufende Kosten werden separat als Monatsdurchschnitt angezeigt.</small>
+</section>
+
+<section>
+<div class="grid">
+<button data-open="expenseForm">➖ Neue Ausgabe</button>
+<button data-open="incomeForm">➕ Neue Einnahme</button>
+<button data-open="recurringForm">🏠 Laufende Kosten</button>
+<button data-open="assetForm">🏦 Vermögen</button>
+<button data-open="loanForm">📉 Darlehen</button>
+<button data-open="categoryForm">⚙ Kategorien</button>
+</div>
+</section>
+
+<section id="editor" hidden></section>
+
+<section>
+<h2>Ausgaben nach Kategorie</h2>
+<div id="statistics"></div>
+</section>
+
+<section>
+<h2>Buchungen</h2>
+<div id="transactions"></div>
+</section>
+
+<section>
+<h2>Regelmäßige Zahlungen</h2>
+<div id="recurring"></div>
+</section>
+
+<section>
+<h2>Vermögen und Konten</h2>
+<div id="assets"></div>
+</section>
+
+<section>
+<h2>Darlehen und Schulden</h2>
+<div id="loans"></div>
+</section>
+</div>
+</main>
+
+<script type="module">
+import {createClient} from
+'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
+
+const db=createClient(
+'https://ttospxlyqzdgnwuhvdvu.supabase.co',
+'sb_publishable_LpSLFgl9ulAn8OIBvuYt4Q_n5SfX4mt'
+);
+
+const $=id=>document.getElementById(id);
+const euro=n=>Number(n).toLocaleString('de-DE',{
+style:'currency',currency:'EUR'
+});
+const today=()=>{
+const d=new Date();
+return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+};
+
+let data={};
+let user=null;
+let generation=0;
+
+const defaults={
+expense:['Frühstück','Tanken','Lebensmittel','Einkauf','Restaurant','Freizeit','Strom','Wasser','Heizung','Darlehen','Versicherung','Internet','Telefon','Auto','Motorrad','Urlaub','Gesundheit','Sonstiges'],
+income:['Gehalt','Zulagen','Zinsen','Erstattung','Sonstiges']
+};
+
+function notify(text){
+$('message').textContent=text;
+$('message').hidden=!text;
+}
+
+function check(result){
+if(result.error)throw result.error;
+return result.data;
+}
+
+function element(tag,text){
+const e=document.createElement(tag);
+if(text!==undefined)e.textContent=text;
+return e;
+}
+
+function categories(type){
+return [...new Set([
+...defaults[type],
+...(data.categories||[]).filter(c=>c.type===type).map(c=>c.name)
+])];
+}
+
+$('month').value=today().slice(0,7);
+$('month').onchange=render;
+
+$('loginForm').onsubmit=async e=>{
+e.preventDefault();
+const b=e.target.querySelector('button');
+b.disabled=true;
+try{
+check(await db.auth.signInWithPassword({
+email:$('email').value,
+password:$('password').value
+}));
+$('password').value='';
+notify('');
+}catch(err){notify(err.message)}
+finally{b.disabled=false}
+};
+
+$('logout').onclick=async()=>{
+try{check(await db.auth.signOut())}
+catch(err){notify(err.message)}
+};
+
+async function sessionChanged(session){
+generation++;
+user=session?.user||null;
+$('login').hidden=!!user;
+$('app').hidden=!user;
+$('logout').hidden=!user;
+$('editor').hidden=true;
+data={};
+render();
+if(user)await refresh();
+}
+
+db.auth.onAuthStateChange((event,session)=>{
+setTimeout(()=>sessionChanged(session),0);
+});
+
+async function refresh(){
+const g=generation;
+if(!user)return;
+try{
+const tables=['categories','transactions','recurring_costs','assets','loans'];
+const results=await Promise.all(tables.map(t=>
+db.from(t).select('*').eq('user_id',user.id)
+));
+if(g!==generation)return;
+const next={};
+tables.forEach((t,i)=>next[t]=check(results[i]));
+data=next;
+render();
+notify('');
+}catch(err){if(g===generation)notify(err.message)}
+}
+
+function sum(rows,key){
+return rows.reduce((s,r)=>s+Number(r[key]||0),0);
+}
+
+function list(id,rows,table,describe){
+const root=$(id);
+root.replaceChildren();
+if(!rows.length){
+root.append(element('small','Noch keine Einträge'));
+return;
+}
+for(const r of rows){
+const line=element('div');
+line.className='entry';
+const row=element('div');
+row.className='line';
+row.append(element('span',describe(r)));
+const del=element('button','Löschen');
+del.className='danger';
+del.onclick=async()=>{
+if(!confirm('Eintrag wirklich löschen?'))return;
+try{
+check(await db.from(table).delete().eq('id',r.id).eq('user_id',user.id));
+await refresh();
+}catch(err){notify(err.message)}
+};
+row.append(del);
+line.append(row);
+root.append(line);
+}
+}
+
+function render(){
+const tx=(data.transactions||[]).filter(t=>
+t.booking_date.startsWith($('month').value)
+).sort((a,b)=>b.booking_date.localeCompare(a.booking_date));
+
+const expenses=tx.filter(t=>t.type==='expense');
+const incomes=tx.filter(t=>t.type==='income');
+const recurring=data.recurring_costs||[];
+const assets=data.assets||[];
+const loans=data.loans||[];
+const inc=sum(incomes,'amount');
+const exp=sum(expenses,'amount');
+const fixed=recurring.filter(r=>r.active&&r.type==='expense')
+.reduce((s,r)=>s+Number(r.amount)/r.interval_months,0);
+const ri=recurring.filter(r=>r.active&&r.type==='income')
+.reduce((s,r)=>s+Number(r.amount)/r.interval_months,0);
+const wealth=sum(assets,'value');
+const debt=sum(loans,'remaining_amount');
+
+$('income').textContent=euro(inc);
+$('expense').textContent=euro(exp);
+$('balance').textContent=euro(inc-exp);
+$('balance').className=inc>=exp?'green':'red';
+$('fixed').textContent=euro(fixed);
+$('regularIncome').textContent=euro(ri);
+$('wealth').textContent=euro(wealth);
+$('debt').textContent=euro(debt);
+$('networth').textContent=euro(wealth-debt);
+
+list('transactions',tx,'transactions',r=>
+`${r.booking_date} · ${r.category} ${r.description||''} · ${r.type==='expense'?'−':'+'}${euro(r.amount)}`
+);
+list('recurring',recurring,'recurring_costs',r=>
+`${r.name} · ${euro(r.amount)} / ${r.interval_months} Monat(e) · ${r.type==='income'?'Einnahme':'Ausgabe'}`
+);
+list('assets',assets,'assets',r=>
+`${r.name} · ${r.category} · ${euro(r.value)}`
+);
+list('loans',loans,'loans',r=>
+`${r.name} · Restschuld ${euro(r.remaining_amount)} · Rate ${euro(r.monthly_payment||0)}`
+);
+
+const totals=new Map();
+expenses.forEach(r=>totals.set(r.category,
+(totals.get(r.category)||0)+Number(r.amount)));
+const root=$('statistics');
+root.replaceChildren();
+if(!totals.size)root.append(element('small','Noch keine Ausgaben'));
+for(const [name,value] of [...totals].sort((a,b)=>b[1]-a[1])){
+root.append(element('div',`${name}: ${euro(value)}`));
+const bar=element('div');
+bar.className='bar';
+const fill=element('span');
+fill.style.width=`${exp?value/exp*100:0}%`;
+bar.append(fill);
+root.append(bar);
+}
+}
+
+function field(form,name,label,type='text',options={}){
+const l=element('label',label);
+let input;
+if(type==='select'){
+input=element('select');
+for(const item of options.items||[]){
+const o=element('option',Array.isArray(item)?item[1]:item);
+o.value=Array.isArray(item)?item[0]:item;
+input.append(o);
+}
+}else{
+input=element('input');
+input.type=type;
+if(type==='number'){
+input.step='0.01';
+input.min=options.min??0;
+}
+}
+input.name=name;
+input.required=options.required!==false;
+if(options.value!==undefined)input.value=options.value;
+l.append(input);
+form.append(l);
+return input;
+}
+
+function money(form,name,label,required=true){
+return field(form,name,label,'number',{min:0,required});
+}
+
+function openEditor(mode){
+const root=$('editor');
+root.replaceChildren();
+root.hidden=false;
+const form=element('form');
+let table,build;
+const titles={
+expenseForm:'Neue Ausgabe',
+incomeForm:'Neue Einnahme',
+recurringForm:'Regelmäßige Zahlung',
+assetForm:'Vermögen hinzufügen',
+loanForm:'Darlehen hinzufügen',
+categoryForm:'Eigene Kategorie'
+};
+root.append(element('h2',titles[mode]));
+root.append(form);
+
+if(mode==='expenseForm'||mode==='incomeForm'){
+const type=mode==='expenseForm'?'expense':'income';
+table='transactions';
+const category=field(form,'category','Kategorie','select',{
+items:categories(type)
+});
+const quick=element('div');
+quick.className='grid';
+for(const name of categories(type).slice(0,8)){
+const b=element('button',name);
+b.type='button';
+b.onclick=()=>{category.value=name;form.elements.amount.focus()};
+quick.append(b);
+}
+form.prepend(quick);
+money(form,'amount','Betrag in Euro').min='0.01';
+field(form,'description','Notiz (optional)','text',{required:false});
+field(form,'booking_date','Datum','date',{value:today()});
+build=f=>({
+type,category:f.category,amount:Number(f.amount),
+description:f.description,booking_date:f.booking_date
+});
+}
+
+if(mode==='recurringForm'){
+table='recurring_costs';
+field(form,'name','Bezeichnung');
+field(form,'type','Zahlungsart','select',{
+items:[['expense','Ausgabe'],['income','Einnahme']]
+});
+field(form,'category','Kategorie');
+money(form,'amount','Betrag je Zahlung').min='0.01';
+field(form,'interval_months','Zahlungsintervall','select',{
+items:[['1','Monatlich'],['3','Vierteljährlich'],['6','Halbjährlich'],['12','Jährlich']]
+});
+field(form,'start_date','Erste Fälligkeit','date',{value:today()});
+build=f=>({...f,amount:Number(f.amount),
+interval_months:Number(f.interval_months),
+next_due_date:f.start_date,active:true});
+}
+
+if(mode==='assetForm'){
+table='assets';
+field(form,'name','Bezeichnung');
+field(form,'category','Art','select',{
+items:['Girokonto','Tagesgeld','Festgeld','Bargeld','Immobilie','Depot','Sonstiges']
+});
+money(form,'value','Aktueller Wert in Euro');
+build=f=>({...f,value:Number(f.value)});
+}
+
+if(mode==='loanForm'){
+table='loans';
+field(form,'name','Bezeichnung');
+money(form,'original_amount','Ursprüngliches Darlehen',false);
+money(form,'remaining_amount','Aktuelle Restschuld');
+money(form,'monthly_payment','Monatliche Rate',false);
+money(form,'interest_rate','Zinssatz in Prozent',false);
+field(form,'end_date','Laufzeitende','date',{required:false});
+build=f=>({
+name:f.name,
+remaining_amount:Number(f.remaining_amount),
+original_amount:f.original_amount?Number(f.original_amount):null,
+monthly_payment:f.monthly_payment?Number(f.monthly_payment):null,
+interest_rate:f.interest_rate?Number(f.interest_rate):null,
+end_date:f.end_date||null
+});
+}
+
+if(mode==='categoryForm'){
+table='categories';
+field(form,'name','Name der Kategorie');
+field(form,'type','Art','select',{
+items:[['expense','Ausgabe'],['income','Einnahme']]
+});
+build=f=>f;
+}
+
+const save=element('button','Speichern');
+form.append(save);
+const cancel=element('button','Abbrechen');
+cancel.type='button';
+cancel.className='secondary';
+cancel.onclick=()=>root.hidden=true;
+form.append(cancel);
+
+form.onsubmit=async e=>{
+e.preventDefault();
+if(!user)return;
+save.disabled=true;
+try{
+const f=Object.fromEntries(new FormData(form));
+check(await db.from(table).insert({
+...build(f),user_id:user.id
+}));
+root.hidden=true;
+await refresh();
+}catch(err){notify(err.message)}
+finally{save.disabled=false}
+};
+root.scrollIntoView({behavior:'smooth'});
+}
+
+document.querySelectorAll('[data-open]').forEach(b=>{
+b.onclick=()=>openEditor(b.dataset.open);
+});
+</script>
+</body>
+</html>
