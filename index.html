@@ -94,6 +94,8 @@ label{display:block;margin-top:8px}
 <div id="chart"></div>
 <h2>Ausgaben nach Kategorie</h2>
 <div id="statistics"></div>
+<h2>Einnahmen nach Kategorie</h2><div id="incomeStatistics"></div>
+<h2>Eigene Kategorien</h2><small>Änderungen gelten für die Kategorienliste; vorhandene Buchungen behalten ihre bisherige Kategorie.</small><div id="customCategories"></div>
 </section>
 
 <section>
@@ -250,6 +252,9 @@ line.className='entry';
 const row=element('div');
 row.className='line';
 row.append(element('span',describe(r)));
+if(table==='categories'){
+const edit=element('button','Bearbeiten');edit.className='secondary compact';edit.onclick=()=>openEditor('categoryForm',r);row.append(edit);
+}
 if(table==='transactions'){
 const edit=element('button','Bearbeiten');
 edit.className='secondary compact';
@@ -340,6 +345,8 @@ const label=element('div',euro(v));label.className='chartvalues';bars.append(lab
 });
 row.append(bars);chart.append(row);
 });
+list('customCategories',data.categories||[],'categories',r=>`${r.name} · ${r.type==='income'?'Einnahme':'Ausgabe'}`);
+const ir=$('incomeStatistics');ir.replaceChildren();const it=new Map();selected.filter(t=>t.type==='income').forEach(r=>it.set(r.category,(it.get(r.category)||0)+Number(r.amount)));if(!it.size)ir.append(element('small','Noch keine Einnahmen'));for(const [name,value] of [...it].sort((a,b)=>b[1]-a[1]))ir.append(element('div',`${name}: ${euro(value)}`));
 const totals=new Map();
 statExpenses.forEach(r=>totals.set(r.category,
 (totals.get(r.category)||0)+Number(r.amount)));
@@ -401,7 +408,7 @@ assetForm:'Vermögen hinzufügen',
 loanForm:'Darlehen hinzufügen',
 categoryForm:'Eigene Kategorie'
 };
-root.append(element('h2',existing?"Buchung bearbeiten":titles[mode]));
+root.append(element('h2',existing?(mode==='categoryForm'?'Kategorie bearbeiten':'Buchung bearbeiten'):titles[mode]));
 root.append(form);
 
 if(mode==='expenseForm'||mode==='incomeForm'){
@@ -483,7 +490,7 @@ build=f=>f;
 }
 
 if(existing){
-for(const name of ['category','amount','description','booking_date']){
+for(const name of (mode==='categoryForm'?['name','type']:['category','amount','description','booking_date'])){
 form.elements[name].value=existing[name]??'';
 }
 }
@@ -520,4 +527,3 @@ b.onclick=()=>openEditor(b.dataset.open);
 </script>
 </body>
 </html>
-<!-- Deployment Neustart -->
