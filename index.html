@@ -52,6 +52,7 @@ dialog{border:0;border-radius:16px;padding:20px;width:min(92vw,560px);max-height
 @media(min-width:900px){main{max-width:1400px;padding:24px}.grid{grid-template-columns:repeat(3,minmax(0,1fr))}dialog{width:min(90vw,760px)}}
 @media(max-width:520px){.entry .line{flex-wrap:wrap}.entry .line>span{flex-basis:100%}.actions{margin-left:auto}.actions button{font-size:14px}}
 .yearbars{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px;align-items:end}.yearpair{height:150px;display:flex;align-items:end;gap:2px;border-bottom:1px solid #cbd5e1}.yearpair span{flex:1;min-width:0;border-radius:3px 3px 0 0}.yearmonth{text-align:center;font-size:11px;margin-top:5px}.forecastrow{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #e2e8f0}.forecastrow strong{white-space:nowrap}
+.yearselect{background:transparent;color:#14243a;padding:2px;margin:0;border:1px solid transparent;min-width:0}.yearselect[aria-pressed="true"]{border-color:#245da8;background:#edf2f8}.yearselect:focus-visible{outline:2px solid #245da8}
 </style>
 </head>
 <body>
@@ -92,7 +93,7 @@ dialog{border:0;border-radius:16px;padding:20px;width:min(92vw,560px);max-height
 <div class="grid">
 <button data-open="expenseForm">➖ Neue Ausgabe</button>
 <button data-open="incomeForm">➕ Neue Einnahme</button>
-<button data-open="recurringForm">🏠 Laufende Kosten</button>
+<button data-open="recurringForm">🏠 Regelmäßige Zahlungen</button>
 <button data-open="assetForm">🏦 Vermögen</button>
 <button data-open="loanForm">📉 Darlehen</button>
 <button data-open="categoryForm">⚙ Kategorien</button>
@@ -106,7 +107,7 @@ dialog{border:0;border-radius:16px;padding:20px;width:min(92vw,560px);max-height
 <small>Bis einschließlich aktuellem Monat; nur vorhandene Buchungen.</small>
 <div id="yearOverview"></div>
 </section>
-<section><h2>Vorschau – nächste 30 Tage</h2><small>Geplante regelmäßige Zahlungen ab heute, keine Prognose sonstiger Buchungen.</small><div id="forecast"></div></section>
+<section><h2>Vorschau – nächste 30 Tage</h2><small>Geplante regelmäßige Zahlungen und bereits erfasste zukünftige Buchungen.</small><div id="forecast"></div></section>
 <section>
 <h2>Statistik</h2>
 <label>Zeitraum<select id="period"><option value="month">Monat</option><option value="year">Jahr</option></select></label>
@@ -115,7 +116,7 @@ dialog{border:0;border-radius:16px;padding:20px;width:min(92vw,560px);max-height
 <h2>Ausgaben nach Kategorie</h2>
 <div id="statistics"></div>
 <h2>Einnahmen nach Kategorie</h2><div id="incomeStatistics"></div>
-<h2>Eigene Kategorien</h2><small>Änderungen gelten für die Kategorienliste; vorhandene Buchungen behalten ihre bisherige Kategorie.</small><div id="customCategories"></div>
+
 </section>
 
 <section>
@@ -125,7 +126,7 @@ dialog{border:0;border-radius:16px;padding:20px;width:min(92vw,560px);max-height
 
 <section>
 <h2>Regelmäßige Zahlungen</h2>
-<div id="recurring"></div>
+<h3>Regelmäßige Einnahmen</h3><div id="recurringIncome"></div><h3>Regelmäßige Ausgaben</h3><div id="recurringExpense"></div>
 </section>
 
 <section>
@@ -160,6 +161,11 @@ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.
 };
 
 let data={};
+const actualTransactions=()=> (data.transactions||[]).filter(t=>t.booking_date<=today());
+const germanDate=d=>d?d.split('-').reverse().join('.'):'–';
+const germanMonth=d=>d.split('-').reverse().join('.');
+let selectedYearMonth=null;
+
 let user=null;
 let generation=0;
 
@@ -307,14 +313,14 @@ root.append(line);
 let pieMode='';
 function renderPie(){
 const fixed=pieMode==='fixed';
-const rows=fixed?(data.recurring_costs||[]).filter(r=>r.active&&r.type==='expense'):(data.transactions||[]).filter(r=>r.type===pieMode&&r.booking_date.startsWith($('month').value));
+const rows=fixed?(data.recurring_costs||[]).filter(r=>r.active&&r.type==='expense'):actualTransactions().filter(r=>r.type===pieMode&&r.booking_date.startsWith($('month').value));
 const amount=r=>Number(r.amount)/(fixed?Number(r.interval_months):1);
 const totals=new Map();
 for(const r of rows){const v=amount(r);if(Number.isFinite(v)&&v>0){const name=r.category||'Ohne Kategorie';totals.set(name,(totals.get(name)||0)+v);}}
 const items=[...totals].sort((a,b)=>b[1]-a[1]);
 const total=items.reduce((s,r)=>s+r[1],0);
 $('pieTitle').textContent=({income:'Einnahmen',expense:'Ausgaben',fixed:'Fixkosten pro Monat'})[pieMode];
-const root=$('pieContent');root.replaceChildren(element('p',`${fixed?'Monatsdurchschnitt':$('month').value} · Gesamt: ${euro(total)}`));
+const root=$('pieContent');root.replaceChildren(element('p',`${fixed?'Monatsdurchschnitt':germanMonth($('month').value)} · Gesamt: ${euro(total)}`));
 if(!total){root.append(element('p','Keine Beträge vorhanden.'));return;}
 const colors=['#2563eb','#16a34a','#dc2626','#d97706','#9333ea','#0891b2','#db2777','#64748b'];
 let end=0;const stops=[];const pie=element('div');pie.className='pie';pie.setAttribute('aria-hidden','true');root.append(pie);
@@ -327,12 +333,19 @@ $('closePie').onclick=()=>$('pieDialog').close();
 function dateKey(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
 function nextMonthDate(key,months){const [y,m,d]=key.split('-').map(Number);const target=new Date(y,m-1+months,1);const last=new Date(target.getFullYear(),target.getMonth()+1,0).getDate();target.setDate(Math.min(d,last));return dateKey(target);}
 function summaryTiles(root,items){const grid=element('div');grid.className='grid';for(const [label,value] of items){const tile=element('div',label);tile.className='tile';tile.append(element('strong',value));grid.append(tile);}root.append(grid);}
-function renderYear(){const root=$('yearOverview');root.replaceChildren();const now=new Date();const rows=Array.from({length:12},(_,i)=>{const d=new Date(now.getFullYear(),now.getMonth()-11+i,1);const key=dateKey(d).slice(0,7);const tx=(data.transactions||[]).filter(t=>t.booking_date.startsWith(key));return {key,inc:sum(tx.filter(t=>t.type==='income'),'amount'),exp:sum(tx.filter(t=>t.type==='expense'),'amount')};});const inc=sum(rows,'inc'),exp=sum(rows,'exp');const month=rows[11];const rate=(a,b)=>a>0?((a-b)/a*100).toLocaleString('de-DE',{maximumFractionDigits:1})+' %':'–';summaryTiles(root,[['Einnahmen (12 Monate)',euro(inc)],['Ausgaben (12 Monate)',euro(exp)],['Überschuss (12 Monate)',euro(inc-exp)],['Sparquote (12 Monate)',rate(inc,exp)],['Überschuss aktueller Monat',euro(month.inc-month.exp)],['Sparquote aktueller Monat',rate(month.inc,month.exp)]]);root.append(element('p','Grün: Einnahmen · Rot: Ausgaben'));const chart=element('div');chart.className='yearbars';const max=Math.max(1,...rows.flatMap(r=>[r.inc,r.exp]));for(const r of rows){const col=element('div');const pair=element('div');pair.className='yearpair';pair.title=`${r.key}: Einnahmen ${euro(r.inc)}, Ausgaben ${euro(r.exp)}`;for(const [v,c] of [[r.inc,'#15803d'],[r.exp,'#b91c1c']]){const bar=element('span');bar.style.height=(v/max*100)+'%';bar.style.background=c;pair.append(bar);}col.append(pair);const label=element('div',r.key.slice(5));label.className='yearmonth';col.append(label);chart.append(col);}root.append(chart);const details=element('details');details.append(element('summary','Monatswerte anzeigen'));for(const r of rows){const line=element('div',`${r.key}: Einnahmen ${euro(r.inc)} · Ausgaben ${euro(r.exp)} · Überschuss ${euro(r.inc-r.exp)} · Sparquote ${rate(r.inc,r.exp)}`);line.className='entry';details.append(line);}root.append(details);}
-function renderForecast(){const root=$('forecast');root.replaceChildren();const start=today();const endDate=new Date();endDate.setDate(endDate.getDate()+29);const end=dateKey(endDate);const rows=[];for(const r of data.recurring_costs||[]){const interval=Number(r.interval_months);let due=r.next_due_date;if(!r.active||!due||![1,3,6,12].includes(interval))continue;for(let i=0;due<=end&&i<1200;i++){if(due>=start)rows.push({...r,due});due=nextMonthDate(due,interval);}}rows.sort((a,b)=>a.due.localeCompare(b.due));const inc=sum(rows.filter(r=>r.type==='income'),'amount'),exp=sum(rows.filter(r=>r.type==='expense'),'amount');summaryTiles(root,[['Erwartete Einnahmen',euro(inc)],['Erwartete Ausgaben',euro(exp)],['Geplanter Saldo',euro(inc-exp)]]);root.append(element('p',`${start} bis ${end}`));if(!rows.length)root.append(element('small','Keine regelmäßigen Zahlungen fällig.'));for(const r of rows){const line=element('div');line.className='forecastrow';line.append(element('span',`${r.due} · ${r.name}`));const amount=element('strong',(r.type==='income'?'+':'−')+euro(r.amount));amount.className=r.type==='income'?'green':'red';line.append(amount);root.append(line);}}
+function renderYear(){const root=$('yearOverview');root.replaceChildren();const now=new Date();const rows=Array.from({length:12},(_,i)=>{const d=new Date(now.getFullYear(),now.getMonth()-11+i,1);const key=dateKey(d).slice(0,7);const tx=actualTransactions().filter(t=>t.booking_date.startsWith(key));return {key,inc:sum(tx.filter(t=>t.type==='income'),'amount'),exp:sum(tx.filter(t=>t.type==='expense'),'amount')};});const inc=sum(rows,'inc'),exp=sum(rows,'exp');const month=rows[11];const rate=(a,b)=>a>0?((a-b)/a*100).toLocaleString('de-DE',{maximumFractionDigits:1})+' %':'–';summaryTiles(root,[['Einnahmen (12 Monate)',euro(inc)],['Ausgaben (12 Monate)',euro(exp)],['Überschuss (12 Monate)',euro(inc-exp)],['Sparquote (12 Monate)',rate(inc,exp)],['Überschuss aktueller Monat',euro(month.inc-month.exp)],['Sparquote aktueller Monat',rate(month.inc,month.exp)]]);root.append(element('p','Grün: Einnahmen · Rot: Ausgaben'));const chart=element('div');chart.className='yearbars';const max=Math.max(1,...rows.flatMap(r=>[r.inc,r.exp]));for(const r of rows){const col=element('button');col.type='button';col.className='yearselect';col.setAttribute('aria-pressed',String(r.key===(selectedYearMonth||month.key)));col.onclick=()=>{selectedYearMonth=r.key;renderYear();};const pair=element('div');pair.className='yearpair';pair.title=`${germanMonth(r.key)}: Einnahmen ${euro(r.inc)}, Ausgaben ${euro(r.exp)}`;for(const [v,c] of [[r.inc,'#15803d'],[r.exp,'#b91c1c']]){const bar=element('span');bar.style.height=(v/max*100)+'%';bar.style.background=c;pair.append(bar);}col.append(pair);const label=element('div',r.key.slice(5));label.className='yearmonth';col.append(label);chart.append(col);}root.append(chart);
+const chosen=rows.find(r=>r.key===selectedYearMonth)||month;
+root.append(element('h3','Monatsdetails: '+germanMonth(chosen.key)));
+summaryTiles(root,[['Einnahmen',euro(chosen.inc)],['Ausgaben',euro(chosen.exp)],['Überschuss',euro(chosen.inc-chosen.exp)],['Sparquote',rate(chosen.inc,chosen.exp)]]);
+const bookings=actualTransactions().filter(t=>t.booking_date.startsWith(chosen.key)).sort((a,b)=>b.booking_date.localeCompare(a.booking_date));
+if(!bookings.length)root.append(element('small','Keine Buchungen'));
+for(const t of bookings){const line=element('div',`${germanDate(t.booking_date)} · ${t.category} ${t.description||''} · ${t.type==='income'?'+':'−'}${euro(t.amount)}`);line.className='entry';root.append(line);}
+const details=element('details');details.append(element('summary','Monatswerte anzeigen'));for(const r of rows){const line=element('div',`${germanMonth(r.key)}: Einnahmen ${euro(r.inc)} · Ausgaben ${euro(r.exp)} · Überschuss ${euro(r.inc-r.exp)} · Sparquote ${rate(r.inc,r.exp)}`);line.className='entry';details.append(line);}root.append(details);}
+function renderForecast(){const root=$('forecast');root.replaceChildren();const start=today();const endDate=new Date();endDate.setDate(endDate.getDate()+29);const end=dateKey(endDate);const rows=[];for(const r of data.recurring_costs||[]){const interval=Number(r.interval_months);let due=r.next_due_date;if(!r.active||!due||![1,3,6,12].includes(interval))continue;for(let i=0;due<=end&&i<1200;i++){if(due>=start)rows.push({...r,due});due=nextMonthDate(due,interval);}}for(const t of data.transactions||[]){if(t.booking_date>start&&t.booking_date<=end)rows.push({...t,due:t.booking_date,name:t.description||t.category});}rows.sort((a,b)=>a.due.localeCompare(b.due));const inc=sum(rows.filter(r=>r.type==='income'),'amount'),exp=sum(rows.filter(r=>r.type==='expense'),'amount');summaryTiles(root,[['Erwartete Einnahmen',euro(inc)],['Erwartete Ausgaben',euro(exp)],['Geplanter Saldo',euro(inc-exp)]]);root.append(element('p',`${germanDate(start)} bis ${germanDate(end)}`));if(!rows.length)root.append(element('small','Keine regelmäßigen Zahlungen fällig.'));for(const r of rows){const line=element('div');line.className='forecastrow';line.append(element('span',`${germanDate(r.due)} · ${r.name}`));const amount=element('strong',(r.type==='income'?'+':'−')+euro(r.amount));amount.className=r.type==='income'?'green':'red';line.append(amount);root.append(line);}}
 function render(){
 renderYear();renderForecast();
 if($('pieDialog').open)renderPie();
-const tx=(data.transactions||[]).filter(t=>
+const tx=actualTransactions().filter(t=>
 t.booking_date.startsWith($('month').value)
 ).sort((a,b)=>b.booking_date.localeCompare(a.booking_date));
 
@@ -360,11 +373,11 @@ $('wealth').textContent=euro(wealth);
 $('debt').textContent=euro(debt);
 $('networth').textContent=euro(wealth-debt);
 
-list('transactions',tx,'transactions',r=>
-`${r.booking_date} · ${r.category} ${r.description||''} · ${r.type==='expense'?'−':'+'}${euro(r.amount)}`
+list('transactions',(data.transactions||[]).filter(t=>t.booking_date.startsWith($('month').value)).sort((a,b)=>b.booking_date.localeCompare(a.booking_date)),'transactions',r=>
+`${germanDate(r.booking_date)}${r.booking_date>today()?' (geplant)':''} · ${r.category} ${r.description||''} · ${r.type==='expense'?'−':'+'}${euro(r.amount)}`
 );
-list('recurring',recurring,'recurring_costs',r=>
-`${r.name} · ${euro(r.amount)} / ${r.interval_months} Monat(e) · ${r.type==='income'?'Einnahme':'Ausgabe'} · Nächste Fälligkeit: ${r.next_due_date||'–'}`
+for(const [id,type] of [['recurringIncome','income'],['recurringExpense','expense']]) list(id,recurring.filter(r=>r.type===type),'recurring_costs',r=>
+`${r.name} · ${euro(r.amount)} / ${r.interval_months} Monat(e) · ${r.type==='income'?'Einnahme':'Ausgabe'} · Nächste Fälligkeit: ${germanDate(r.next_due_date)}`
 );
 list('assets',assets,'assets',r=>
 `${r.name} · ${r.category} · ${euro(r.value)}`
@@ -375,7 +388,7 @@ list('loans',loans,'loans',r=>
 
 const annual=$('period').value==='year';
 const prefix=$('month').value.slice(0,annual?4:7);
-const selected=(data.transactions||[]).filter(t=>t.booking_date.startsWith(prefix));
+const selected=actualTransactions().filter(t=>t.booking_date.startsWith(prefix));
 const statExpenses=selected.filter(t=>t.type==='expense');
 const statInc=sum(selected.filter(t=>t.type==='income'),'amount');
 const statExp=sum(statExpenses,'amount');
@@ -400,7 +413,7 @@ const label=element('div',euro(v));label.className='chartvalues';bars.append(lab
 });
 row.append(bars);chart.append(row);
 });
-list('customCategories',data.categories||[],'categories',r=>`${r.name} · ${r.type==='income'?'Einnahme':'Ausgabe'}`);
+
 const ir=$('incomeStatistics');ir.replaceChildren();const it=new Map();selected.filter(t=>t.type==='income').forEach(r=>it.set(r.category,(it.get(r.category)||0)+Number(r.amount)));if(!it.size)ir.append(element('small','Noch keine Einnahmen'));for(const [name,value] of [...it].sort((a,b)=>b[1]-a[1]))ir.append(element('div',`${name}: ${euro(value)}`));
 const totals=new Map();
 statExpenses.forEach(r=>totals.set(r.category,
@@ -431,7 +444,8 @@ input.append(o);
 }
 }else{
 input=element('input');
-input.type=type;
+input.type=type==='date'?'text':type;
+if(type==='date'){input.placeholder='TT.MM.JJJJ';input.inputMode='numeric';input.dataset.germanDate='true';}
 if(type==='number'){
 input.step='0.01';
 input.min=options.min??0;
@@ -439,7 +453,7 @@ input.min=options.min??0;
 }
 input.name=name;
 input.required=options.required!==false;
-if(options.value!==undefined)input.value=options.value;
+if(options.value!==undefined)input.value=type==='date'?germanDate(options.value):options.value;
 l.append(input);
 form.append(l);
 return input;
@@ -558,7 +572,7 @@ build=f=>f;
 
 if(existing){
 for(const name of (mode==='categoryForm'?['name','type']:mode==='recurringForm'?['name','amount','interval_months']:['category','amount','description','booking_date'])){
-form.elements[name].value=existing[name]??'';
+form.elements[name].value=name==='booking_date'?germanDate(existing[name]):existing[name]??'';
 }
 }
 const save=element('button','Speichern');
@@ -575,6 +589,15 @@ if(!user)return;
 save.disabled=true;
 try{
 const f=Object.fromEntries(new FormData(form));
+for(const input of form.querySelectorAll('[data-german-date]')){
+ const value=input.value.trim();if(!value&&!input.required){f[input.name]='';continue;}
+ const m=/^(\d{2})\.(\d{2})\.(\d{4})$/.exec(value);
+ if(!m)throw new Error('Datum bitte als TT.MM.JJJJ eingeben.');
+ const iso=`${m[3]}-${m[2]}-${m[1]}`;
+ const d=new Date(iso+'T12:00:00');
+ if(!Number.isFinite(d.getTime())||dateKey(d)!==iso)throw new Error('Ungültiges Datum.');
+ f[input.name]=iso;
+}
 if(existing){
 check(await db.from(table).update(build(f)).eq('id',existing.id).eq('user_id',user.id));
 }else{
