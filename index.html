@@ -291,6 +291,12 @@ const edit=element('button','Bearbeiten');edit.className='secondary compact';edi
 }
 if(table==='loans'){
 const edit=element('button','Bearbeiten');edit.className='secondary compact';edit.onclick=()=>openEditor('loanForm',r);actions.append(edit);
+const extra=element('button','Sondertilgung');extra.className='secondary compact';extra.onclick=async()=>{
+const raw=prompt('Sondertilgung in Euro (wird als neue Ausgabe gebucht):');if(raw===null)return;
+const amount=Number(raw.trim().replace(',','.'));if(!Number.isFinite(amount)||amount<=0||Math.abs(amount*100-Math.round(amount*100))>0.000001){notify('Ungültiger Betrag');return;}
+if(!confirm(euro(amount)+' als Sondertilgung buchen?'))return;
+extra.disabled=true;try{check(await db.rpc('finanzbox_special_repayment',{p_loan_id:r.id,p_amount:amount}));await refresh();}catch(err){notify(err.message)}finally{extra.disabled=false;}
+};actions.append(extra);
 }
 if(table==='transactions'){
 const edit=element('button','Bearbeiten');
@@ -386,7 +392,7 @@ list('assets',assets,'assets',r=>
 `${r.name} · ${r.category} · ${euro(r.value)}`
 );
 list('loans',loans,'loans',r=>
-`${r.name} · Restschuld ${euro(r.remaining_amount)} · Rate ${euro(r.monthly_payment||0)}`
+`${r.name} · Restschuld ${euro(r.remaining_amount)} · Rate ${euro(r.monthly_payment||0)} · ${r.auto_repayment&&r.recurring_cost_id?"Automatische Tilgung aktiv":"Manuelle Tilgung"}`
 );
 
 const annual=$('period').value==='year';
@@ -554,14 +560,29 @@ money(form,'remaining_amount','Aktuelle Restschuld');
 money(form,'monthly_payment','Monatliche Rate',false);
 money(form,'interest_rate','Zinssatz in Prozent',false);
 field(form,'end_date','Laufzeitende','date',{required:false});
-build=f=>({
+const eligible=(data.recurring_costs||[]).filter(r=>r.active&&r.type==='expense'&&Number(r.interval_months)===1&&!(data.loans||[]).some(l=>l.id!==existing?.id&&l.recurring_cost_id===r.id));
+const linked=field(form,'recurring_cost_id','Automatische Tilgung über bestehende Zahlung','select',{required:false,items:[['','Keine automatische Tilgung'],...eligible.map(r=>[r.id,r.name+' · '+euro(r.amount)])]});
+if(existing?.recurring_cost_id&&!eligible.some(r=>r.id===existing.recurring_cost_id)){const o=element('option','Bisherige Verknüpfung (inaktiv)');o.value=existing.recurring_cost_id;linked.append(o);}
+linked.value=existing?.recurring_cost_id||'';
+const sync=()=>{const r=eligible.find(r=>r.id===linked.value);if(r)form.elements.monthly_payment.value=r.amount;};linked.onchange=sync;
+form.append(element('small','Restschuld muss dem heutigen Stand entsprechen. Neue Verknüpfungen gelten nur für zukünftige Fälligkeiten.'));
+build=f=>{
+const r=eligible.find(r=>r.id===f.recurring_cost_id);
+const unchanged=existing?.recurring_cost_id===f.recurring_cost_id&&existing?.auto_repayment;
+if(f.recurring_cost_id&&!r&&!unchanged)throw new Error('Bitte aktive monatliche Ausgabe auswählen.');
+if(f.recurring_cost_id&&(f.interest_rate===''||Number(f.remaining_amount)<=0)&&!unchanged)throw new Error('Bitte Zinssatz und positive Restschuld angeben.');
+if(r&&Number(r.amount)<Number(f.remaining_amount)*Number(f.interest_rate)/1200)throw new Error('Rate deckt die Zinsen nicht.');
+return ({
 name:f.name,
 remaining_amount:Number(f.remaining_amount),
 original_amount:f.original_amount?Number(f.original_amount):null,
 monthly_payment:f.monthly_payment?Number(f.monthly_payment):null,
 interest_rate:f.interest_rate?Number(f.interest_rate):null,
-end_date:f.end_date||null
-});
+end_date:f.end_date||null,
+recurring_cost_id:f.recurring_cost_id||null,
+auto_repayment:Boolean(f.recurring_cost_id),
+last_repayment_date:f.recurring_cost_id?(unchanged?existing.last_repayment_date:today()):null
+});};
 }
 
 if(mode==='categoryForm'){
