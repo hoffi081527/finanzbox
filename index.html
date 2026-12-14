@@ -41,6 +41,12 @@ label{display:block;margin-top:8px}
 .charttrack{background:#edf2f8;border-radius:5px;height:12px;overflow:hidden}
 .charttrack span{display:block;height:100%;border-radius:5px}
 .chartvalues{font-size:12px;overflow-wrap:anywhere}
+button.tile{color:#14243a;text-align:left;border:1px solid #cbd5e1;margin:0;width:100%}
+button.tile:hover{background:#dce8f5}button.tile:focus-visible{outline:3px solid #245da8}
+dialog{border:0;border-radius:16px;padding:20px;width:min(92vw,560px);max-height:85vh;color:#14243a;overflow:auto}dialog::backdrop{background:#0008}
+.pie{width:min(65vw,250px);aspect-ratio:1;border-radius:50%;margin:16px auto}
+.swatch{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;flex-shrink:0}
+.legend{display:flex;align-items:center;gap:5px;justify-content:space-between;padding:8px 0;border-bottom:1px solid #e2e8f0}.legend span:first-child{overflow-wrap:anywhere}.legend span:last-child{text-align:right;flex-shrink:0}
 </style>
 </head>
 <body>
@@ -65,10 +71,10 @@ label{display:block;margin-top:8px}
 <h2>Meine Finanzübersicht</h2>
 <input type="month" id="month">
 <div class="grid">
-<div class="tile">Einnahmen<strong class="green" id="income">–</strong></div>
-<div class="tile">Ausgaben<strong class="red" id="expense">–</strong></div>
+<button type="button" class="tile" data-pie="income" aria-haspopup="dialog">Einnahmen<strong class="green" id="income">–</strong><small>Diagramm anzeigen</small></button>
+<button type="button" class="tile" data-pie="expense" aria-haspopup="dialog">Ausgaben<strong class="red" id="expense">–</strong><small>Diagramm anzeigen</small></button>
 <div class="tile">Monatssaldo<strong id="balance">–</strong></div>
-<div class="tile">Fixkosten / Monat<strong id="fixed">–</strong></div>
+<button type="button" class="tile" data-pie="fixed" aria-haspopup="dialog">Fixkosten / Monat<strong id="fixed">–</strong><small>Diagramm anzeigen</small></button>
 <div class="tile">Vermögen<strong id="wealth">–</strong></div>
 <div class="tile">Restschulden<strong id="debt">–</strong></div>
 </div>
@@ -122,6 +128,7 @@ label{display:block;margin-top:8px}
 </section>
 </div>
 </main>
+<dialog id="pieDialog" aria-labelledby="pieTitle"><h2 id="pieTitle"></h2><div id="pieContent"></div><button id="closePie" class="secondary">Schließen</button></dialog>
 
 <script type="module">
 import {createClient} from
@@ -199,6 +206,7 @@ catch(err){notify(err.message)}
 
 async function sessionChanged(session){
 generation++;
+if($('pieDialog').open)$('pieDialog').close();
 user=session?.user||null;
 $('login').hidden=!!user;
 $('app').hidden=!user;
@@ -260,6 +268,9 @@ row.append(element('span',describe(r)));
 if(table==='categories'){
 const edit=element('button','Bearbeiten');edit.className='secondary compact';edit.onclick=()=>openEditor('categoryForm',r);row.append(edit);
 }
+if(table==='recurring_costs'){
+const edit=element('button','Bearbeiten');edit.className='secondary compact';edit.onclick=()=>openEditor('recurringForm',r);row.append(edit);
+}
 if(table==='transactions'){
 const edit=element('button','Bearbeiten');
 edit.className='secondary compact';
@@ -281,7 +292,28 @@ root.append(line);
 }
 }
 
+let pieMode='';
+function renderPie(){
+const fixed=pieMode==='fixed';
+const rows=fixed?(data.recurring_costs||[]).filter(r=>r.active&&r.type==='expense'):(data.transactions||[]).filter(r=>r.type===pieMode&&r.booking_date.startsWith($('month').value));
+const amount=r=>Number(r.amount)/(fixed?Number(r.interval_months):1);
+const totals=new Map();
+for(const r of rows){const v=amount(r);if(Number.isFinite(v)&&v>0){const name=r.category||'Ohne Kategorie';totals.set(name,(totals.get(name)||0)+v);}}
+const items=[...totals].sort((a,b)=>b[1]-a[1]);
+const total=items.reduce((s,r)=>s+r[1],0);
+$('pieTitle').textContent=({income:'Einnahmen',expense:'Ausgaben',fixed:'Fixkosten pro Monat'})[pieMode];
+const root=$('pieContent');root.replaceChildren(element('p',`${fixed?'Monatsdurchschnitt':$('month').value} · Gesamt: ${euro(total)}`));
+if(!total){root.append(element('p','Keine Beträge vorhanden.'));return;}
+const colors=['#2563eb','#16a34a','#dc2626','#d97706','#9333ea','#0891b2','#db2777','#64748b'];
+let end=0;const stops=[];const pie=element('div');pie.className='pie';pie.setAttribute('aria-hidden','true');root.append(pie);
+items.forEach(([name,value],i)=>{const color=i<colors.length?colors[i]:`hsl(${(i*137.508)%360} 65% 43%)`;const start=end;end=i===items.length-1?100:end+value/total*100;stops.push(`${color} ${start}% ${end}%`);const line=element('div');line.className='legend';const label=element('span');const swatch=element('i');swatch.className='swatch';swatch.style.background=color;label.append(swatch,document.createTextNode(name));line.append(label,element('span',`${euro(value)} · ${(value/total*100).toLocaleString('de-DE',{maximumFractionDigits:1})} %`));root.append(line);});
+pie.style.background=`conic-gradient(${stops.join(',')})`;
+if(fixed){root.append(element('h3','Einzelne regelmäßige Ausgaben'));for(const r of [...rows].sort((a,b)=>amount(b)-amount(a))){root.append(element('p',`${r.name} · ${r.category||'Ohne Kategorie'} · ${euro(amount(r))}/Monat (${euro(r.amount)} je ${r.interval_months} Monat(e))`));}}
+}
+document.querySelectorAll('[data-pie]').forEach(b=>b.onclick=()=>{pieMode=b.dataset.pie;renderPie();$('pieDialog').showModal();});
+$('closePie').onclick=()=>$('pieDialog').close();
 function render(){
+if($('pieDialog').open)renderPie();
 const tx=(data.transactions||[]).filter(t=>
 t.booking_date.startsWith($('month').value)
 ).sort((a,b)=>b.booking_date.localeCompare(a.booking_date));
@@ -413,7 +445,7 @@ assetForm:'Vermögen hinzufügen',
 loanForm:'Darlehen hinzufügen',
 categoryForm:'Eigene Kategorie'
 };
-root.append(element('h2',existing?(mode==='categoryForm'?'Kategorie bearbeiten':'Buchung bearbeiten'):titles[mode]));
+root.append(element('h2',existing?(mode==='categoryForm'?'Kategorie bearbeiten':mode==='recurringForm'?'Regelmäßige Zahlung bearbeiten':'Buchung bearbeiten'):titles[mode]));
 root.append(form);
 
 if(mode==='expenseForm'||mode==='incomeForm'){
@@ -449,7 +481,7 @@ items:[['expense','Ausgabe'],['income','Einnahme']]
 const paymentCategory=field(form,'category','Kategorie','select');
 function refreshPaymentCategories(){
 const previous=paymentCategory.value;
-const items=categories(paymentType.value);
+const items=[...new Set([...categories(paymentType.value),...(existing&&existing.type===paymentType.value?[existing.category]:[])])];
 paymentCategory.replaceChildren();
 for(const name of items){
 const option=element('option',name);
@@ -464,10 +496,9 @@ money(form,'amount','Betrag je Zahlung').min='0.01';
 field(form,'interval_months','Zahlungsintervall','select',{
 items:[['1','Monatlich'],['3','Vierteljährlich'],['6','Halbjährlich'],['12','Jährlich']]
 });
-field(form,'start_date','Erste Fälligkeit','date',{value:today()});
-build=f=>({...f,amount:Number(f.amount),
-interval_months:Number(f.interval_months),
-next_due_date:f.start_date,active:true});
+field(form,'due_date',existing?'Nächste Fälligkeit':'Erste Fälligkeit','date',{value:existing?.next_due_date||today()});
+if(existing){paymentType.value=existing.type;refreshPaymentCategories();paymentCategory.value=existing.category;}
+build=f=>({name:f.name,type:f.type,category:f.category,amount:Number(f.amount),interval_months:Number(f.interval_months),next_due_date:f.due_date,...(existing?{}:{start_date:f.due_date,active:true})});
 }
 
 if(mode==='assetForm'){
@@ -508,7 +539,7 @@ build=f=>f;
 }
 
 if(existing){
-for(const name of (mode==='categoryForm'?['name','type']:['category','amount','description','booking_date'])){
+for(const name of (mode==='categoryForm'?['name','type']:mode==='recurringForm'?['name','amount','interval_months']:['category','amount','description','booking_date'])){
 form.elements[name].value=existing[name]??'';
 }
 }
