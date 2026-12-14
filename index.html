@@ -1,6 +1,10 @@
+
 <!DOCTYPE html>
 <html lang="de">
 <head>
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" type="image/png" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-192.png">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#14243a">
@@ -438,10 +442,23 @@ description:f.description,booking_date:f.booking_date
 if(mode==='recurringForm'){
 table='recurring_costs';
 field(form,'name','Bezeichnung');
-field(form,'type','Zahlungsart','select',{
+const paymentType=field(form,'type','Zahlungsart','select',{
 items:[['expense','Ausgabe'],['income','Einnahme']]
 });
-field(form,'category','Kategorie');
+const paymentCategory=field(form,'category','Kategorie','select');
+function refreshPaymentCategories(){
+const previous=paymentCategory.value;
+const items=categories(paymentType.value);
+paymentCategory.replaceChildren();
+for(const name of items){
+const option=element('option',name);
+option.value=name;
+paymentCategory.append(option);
+}
+if(items.includes(previous))paymentCategory.value=previous;
+}
+paymentType.onchange=refreshPaymentCategories;
+refreshPaymentCategories();
 money(form,'amount','Betrag je Zahlung').min='0.01';
 field(form,'interval_months','Zahlungsintervall','select',{
 items:[['1','Monatlich'],['3','Vierteljährlich'],['6','Halbjährlich'],['12','Jährlich']]
