@@ -289,6 +289,9 @@ const edit=element('button','Bearbeiten');edit.className='secondary compact';edi
 if(table==='recurring_costs'){
 const edit=element('button','Bearbeiten');edit.className='secondary compact';edit.onclick=()=>openEditor('recurringForm',r);actions.append(edit);
 }
+if(table==='loans'){
+const edit=element('button','Bearbeiten');edit.className='secondary compact';edit.onclick=()=>openEditor('loanForm',r);actions.append(edit);
+}
 if(table==='transactions'){
 const edit=element('button','Bearbeiten');
 edit.className='secondary compact';
@@ -477,7 +480,7 @@ assetForm:'Vermögen hinzufügen',
 loanForm:'Darlehen hinzufügen',
 categoryForm:'Eigene Kategorie'
 };
-root.append(element('h2',existing?(mode==='categoryForm'?'Kategorie bearbeiten':mode==='recurringForm'?'Regelmäßige Zahlung bearbeiten':'Buchung bearbeiten'):titles[mode]));
+root.append(element('h2',existing?(mode==='loanForm'?'Darlehen bearbeiten':mode==='categoryForm'?'Kategorie bearbeiten':mode==='recurringForm'?'Regelmäßige Zahlung bearbeiten':'Buchung bearbeiten'):titles[mode]));
 root.append(form);
 
 if(mode==='expenseForm'||mode==='incomeForm'){
@@ -570,7 +573,11 @@ items:[['expense','Ausgabe'],['income','Einnahme']]
 build=f=>f;
 }
 
-if(existing){
+if(existing&&mode==='loanForm'){
+for(const name of ['name','original_amount','remaining_amount','monthly_payment','interest_rate','end_date']){
+form.elements[name].value=name==='end_date'?(existing[name]?germanDate(existing[name]):''):(existing[name]??'');
+}
+}else if(existing){
 for(const name of (mode==='categoryForm'?['name','type']:mode==='recurringForm'?['name','amount','interval_months']:['category','amount','description','booking_date'])){
 form.elements[name].value=name==='booking_date'?germanDate(existing[name]):existing[name]??'';
 }
