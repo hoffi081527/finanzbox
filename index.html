@@ -30,7 +30,9 @@ button:disabled{opacity:.5}
 .line{display:flex;justify-content:space-between;align-items:center;gap:10px}
 small{color:#64748b}
 [hidden]{display:none!important}
-#logout{width:auto}
+#logout,#changePassword{width:auto}
+.headerActions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+#passwordStatus{white-space:pre-wrap}
 #message{white-space:pre-wrap}
 label{display:block;margin-top:8px}
 .bar{background:#e2e8f0;height:10px;border-radius:5px;overflow:hidden;margin:6px 0}
@@ -58,8 +60,20 @@ dialog{border:0;border-radius:16px;padding:20px;width:min(92vw,560px);max-height
 <body>
 <header>
 <h1>💶 Finanzbox</h1>
-<button id="logout" hidden>Abmelden</button>
+<div class="headerActions"><button id="changePassword" class="secondary" hidden>Passwort ändern</button><button id="logout" hidden>Abmelden</button></div>
 </header>
+<dialog id="passwordDialog">
+<h2>Passwort ändern</h2>
+<form id="changePasswordForm">
+<label>Aktuelles Passwort<input id="currentPassword" type="password" autocomplete="current-password" required></label>
+<label>Neues Passwort<input id="newPassword" type="password" autocomplete="new-password" minlength="12" required></label>
+<label>Neues Passwort bestätigen<input id="confirmPassword" type="password" autocomplete="new-password" minlength="12" required></label>
+<small>Mindestens 12 Zeichen verwenden.</small>
+<p id="passwordStatus" role="status"></p>
+<button id="savePassword">Passwort speichern</button>
+<button id="cancelPassword" type="button" class="secondary">Schließen</button>
+</form>
+</dialog>
 <main>
 <section id="login">
 <h2>Persönliche Anmeldung</h2>
@@ -221,6 +235,29 @@ try{check(await db.auth.signOut())}
 catch(err){notify(err.message)}
 };
 
+$('changePassword').onclick=()=>{
+$('changePasswordForm').reset();$('passwordStatus').textContent='';$('passwordDialog').showModal();
+};
+$('cancelPassword').onclick=()=>$('passwordDialog').close();
+$('passwordDialog').addEventListener('close',()=>$('changePasswordForm').reset());
+$('passwordDialog').addEventListener('cancel',e=>{if($('savePassword').disabled)e.preventDefault()});
+$('changePasswordForm').onsubmit=async e=>{
+e.preventDefault();if(!user)return;
+const status=$('passwordStatus'), b=$('savePassword');
+const current=$('currentPassword').value, next=$('newPassword').value;
+if(next!==$('confirmPassword').value){status.textContent='Die neuen Passwörter stimmen nicht überein.';return;}
+if(next===current){status.textContent='Bitte ein anderes Passwort wählen.';return;}
+const uid=user.id,email=user.email;
+b.disabled=true;$('cancelPassword').disabled=true;status.textContent='';
+try{
+const verified=check(await db.auth.signInWithPassword({email,password:current}));
+if(verified.user?.id!==uid)throw new Error('Benutzerkonto stimmt nicht überein.');
+check(await db.auth.updateUser({password:next}));
+$('changePasswordForm').reset();status.textContent='Passwort erfolgreich geändert.';
+}catch(err){status.textContent=err.message||'Passwortänderung fehlgeschlagen.';}
+finally{b.disabled=false;$('cancelPassword').disabled=false;}
+};
+
 async function sessionChanged(session){
 generation++;
 if($('pieDialog').open)$('pieDialog').close();
@@ -228,6 +265,8 @@ user=session?.user||null;
 $('login').hidden=!!user;
 $('app').hidden=!user;
 $('logout').hidden=!user;
+$('changePassword').hidden=!user;
+if(!user&&$('passwordDialog').open)$('passwordDialog').close();
 $('editor').hidden=true;
 data={};
 render();
