@@ -176,6 +176,8 @@ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.
 
 let data={};
 const actualTransactions=()=> (data.transactions||[]).filter(t=>t.booking_date<=today());
+const transactionNet=()=>actualTransactions().reduce((n,t)=>n+(t.type==='income'?1:-1)*Number(t.amount),0);
+const assetValue=a=>Number(a.value)+(a.auto_balance?transactionNet()-Number(a.balance_baseline||0):0);
 const germanDate=d=>d?d.split('-').reverse().join('.'):'–';
 const germanMonth=d=>d.split('-').reverse().join('.');
 let selectedYearMonth=null;
@@ -322,6 +324,9 @@ const row=element('div');
 row.className='line';
 row.append(element('span',describe(r)));
 const actions=element('div');actions.className='actions';row.append(actions);
+if(table==='assets'){
+const edit=element('button','Bearbeiten');edit.className='secondary compact';edit.onclick=()=>openEditor('assetForm',r);actions.append(edit);
+}
 if(table==='categories'){
 const edit=element('button','Bearbeiten');edit.className='secondary compact';edit.onclick=()=>openEditor('categoryForm',r);actions.append(edit);
 }
@@ -408,7 +413,7 @@ const fixed=recurring.filter(r=>r.active&&r.type==='expense')
 .reduce((s,r)=>s+Number(r.amount)/r.interval_months,0);
 const ri=recurring.filter(r=>r.active&&r.type==='income')
 .reduce((s,r)=>s+Number(r.amount)/r.interval_months,0);
-const wealth=sum(assets,'value');
+const wealth=assets.reduce((n,a)=>n+assetValue(a),0);
 const debt=sum(loans,'remaining_amount');
 
 $('income').textContent=euro(inc);
@@ -428,7 +433,7 @@ for(const [id,type] of [['recurringIncome','income'],['recurringExpense','expens
 `${r.name} · ${euro(r.amount)} / ${r.interval_months} Monat(e) · ${r.type==='income'?'Einnahme':'Ausgabe'} · Nächste Fälligkeit: ${germanDate(r.next_due_date)}`
 );
 list('assets',assets,'assets',r=>
-`${r.name} · ${r.category} · ${euro(r.value)}`
+`${r.name} · ${r.category} · ${euro(assetValue(r))}${r.auto_balance?' · Standardkonto (automatisch)':''}`
 );
 list('loans',loans,'loans',r=>
 `${r.name} · Restschuld ${euro(r.remaining_amount)} · Rate ${euro(r.monthly_payment||0)} · ${r.auto_repayment&&r.recurring_cost_id?"Automatische Tilgung aktiv":"Manuelle Tilgung"}`
@@ -525,7 +530,7 @@ assetForm:'Vermögen hinzufügen',
 loanForm:'Darlehen hinzufügen',
 categoryForm:'Eigene Kategorie'
 };
-root.append(element('h2',existing?(mode==='loanForm'?'Darlehen bearbeiten':mode==='categoryForm'?'Kategorie bearbeiten':mode==='recurringForm'?'Regelmäßige Zahlung bearbeiten':'Buchung bearbeiten'):titles[mode]));
+root.append(element('h2',existing?(mode==='assetForm'?'Vermögen / Konto bearbeiten':mode==='loanForm'?'Darlehen bearbeiten':mode==='categoryForm'?'Kategorie bearbeiten':mode==='recurringForm'?'Regelmäßige Zahlung bearbeiten':'Buchung bearbeiten'):titles[mode]));
 root.append(form);
 
 if(mode==='expenseForm'||mode==='incomeForm'){
@@ -587,8 +592,11 @@ field(form,'name','Bezeichnung');
 field(form,'category','Art','select',{
 items:['Girokonto','Tagesgeld','Festgeld','Bargeld','Immobilie','Depot','Sonstiges']
 });
-money(form,'value','Aktueller Wert in Euro');
-build=f=>({...f,value:Number(f.value)});
+money(form,'value','Aktueller Wert / Kontostand in Euro');
+const auto=field(form,'auto_balance','Automatische Kontoführung','select',{items:[['false','Nein'],['true','Ja – Standardkonto']]});
+auto.value=existing?.auto_balance?'true':'false';
+form.append(element('small','Bei Aktivierung oder Änderung des Kontostands gilt der eingegebene Betrag als aktueller Ausgangswert. Bereits erfasste Buchungen werden nicht erneut angerechnet. Änderungen oder Löschungen von Buchungen verändern den Saldo.'));
+build=f=>{const enabled=f.auto_balance==='true';if(enabled&&f.category!=='Girokonto')throw new Error('Bitte Girokonto als Art auswählen.');if(enabled&&(data.assets||[]).some(a=>a.auto_balance&&a.id!==existing?.id))throw new Error('Es gibt bereits ein Standardkonto. Bitte dieses zuerst deaktivieren.');return {name:f.name,category:f.category,value:enabled&&existing?.auto_balance&&Math.abs(Number(f.value)-assetValue(existing))<0.005?Number(existing.value):Number(f.value),auto_balance:enabled,balance_baseline:enabled?(existing?.auto_balance&&Math.abs(Number(f.value)-assetValue(existing))<0.005?Number(existing.balance_baseline):transactionNet()):0};};
 }
 
 if(mode==='loanForm'){
@@ -633,7 +641,9 @@ items:[['expense','Ausgabe'],['income','Einnahme']]
 build=f=>f;
 }
 
-if(existing&&mode==='loanForm'){
+if(existing&&mode==='assetForm'){
+form.elements.name.value=existing.name;form.elements.category.value=existing.category;form.elements.value.value=assetValue(existing).toFixed(2);
+}else if(existing&&mode==='loanForm'){
 for(const name of ['name','original_amount','remaining_amount','monthly_payment','interest_rate','end_date']){
 form.elements[name].value=name==='end_date'?(existing[name]?germanDate(existing[name]):''):(existing[name]??'');
 }
