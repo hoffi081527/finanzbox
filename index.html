@@ -176,7 +176,7 @@ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.
 
 let data={};
 const actualTransactions=()=> (data.transactions||[]).filter(t=>t.booking_date<=today());
-const transactionNet=()=>actualTransactions().reduce((n,t)=>n+(t.type==='income'?1:-1)*Number(t.amount),0);
+const transactionNet=()=>actualTransactions().reduce((n,t)=>n+(t.type==='income'?Number(t.amount):t.payment_method==='cash'?0:-Number(t.amount)),0);
 const assetValue=a=>Number(a.value)+(a.auto_balance?transactionNet()-Number(a.balance_baseline||0):0);
 const germanDate=d=>d?d.split('-').reverse().join('.'):'–';
 const germanMonth=d=>d.split('-').reverse().join('.');
@@ -427,7 +427,7 @@ $('debt').textContent=euro(debt);
 $('networth').textContent=euro(wealth-debt);
 
 list('transactions',(data.transactions||[]).filter(t=>t.booking_date.startsWith($('month').value)).sort((a,b)=>b.booking_date.localeCompare(a.booking_date)),'transactions',r=>
-`${germanDate(r.booking_date)}${r.booking_date>today()?' (geplant)':''} · ${r.category} ${r.description||''} · ${r.type==='expense'?'−':'+'}${euro(r.amount)}`
+`${germanDate(r.booking_date)}${r.booking_date>today()?' (geplant)':''} · ${r.category} ${r.description||''} · ${r.type==='expense'?'−':'+'}${euro(r.amount)}${r.type==='expense'?' · '+(r.payment_method==='cash'?'Bar':'Digital'):''}`
 );
 for(const [id,type] of [['recurringIncome','income'],['recurringExpense','expense']]) list(id,recurring.filter(r=>r.type===type),'recurring_costs',r=>
 `${r.name} · ${euro(r.amount)} / ${r.interval_months} Monat(e) · ${r.type==='income'?'Einnahme':'Ausgabe'} · Nächste Fälligkeit: ${germanDate(r.next_due_date)}`
@@ -549,11 +549,12 @@ quick.append(b);
 }
 form.prepend(quick);
 money(form,'amount','Betrag in Euro').min='0.01';
+if(type==='expense')field(form,'payment_method','Zahlungsart','select',{items:[['digital','Karte / Digital'],['cash','Bar']],value:existing?.payment_method||'digital'});
 field(form,'description','Notiz (optional)','text',{required:false});
 field(form,'booking_date','Datum','date',{value:today()});
 build=f=>({
 type,category:f.category,amount:Number(f.amount),
-description:f.description,booking_date:f.booking_date
+description:f.description,booking_date:f.booking_date,payment_method:type==='expense'?f.payment_method:'digital'
 });
 }
 
